@@ -59,7 +59,10 @@ npm run dev
 
 ## Cloudflare Pages 배포 및 PWA
 
-로컬 빌드 명령은 `npm run build`, 결과 디렉터리는 `dist`입니다. Cloudflare Pages의 Git 연동에서 이 값을 지정하고 위 Node·Python 버전을 사용할 수 있는 빌드 환경을 선택합니다. 원본 JSONL을 저장소에 포함해야 합니다. 직접 업로드할 경우 로컬에서 만든 `dist`의 내용을 업로드합니다. Supabase를 연결할 배포에서는 빌드 전에 공개 환경변수를 설정합니다. SPA 경로 처리는 `public/_redirects`에 있습니다. [Cloudflare Pages 안내](https://developers.cloudflare.com/pages/framework-guides/deploy-a-react-site/)
+빌드 명령은 `npm run build`, 결과 디렉터리는 `dist`입니다. 원본 JSONL을 저장소에 포함하고 위 Node·Python 버전을 사용할 수 있는 빌드 환경을 선택합니다. Supabase를 연결할 배포에서는 빌드 전에 공개 환경변수를 설정합니다.
+
+- **Pages**에서는 빌드 출력 디렉터리를 `dist`로 지정합니다. 직접 업로드할 때도 새로 빌드한 `dist`의 내용을 사용합니다. 이 앱은 최상위 `404.html`이 없으므로 Pages가 `/bank` 같은 앱 경로에 루트 HTML을 제공합니다. [Pages 경로 처리](https://developers.cloudflare.com/pages/configuration/serving-pages/)
+- **Workers**에서는 프로젝트 루트의 `wrangler.jsonc`가 정적 자산 디렉터리와 SPA 라우팅을 지정합니다. Git 연동 시 빌드 명령은 `npm run build`, 배포 명령은 `npx wrangler deploy`입니다. React Router 경로는 `assets.not_found_handling`으로 처리합니다. [Workers SPA 설정](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/)
 
 HTTPS 또는 localhost의 프로덕션 빌드에서 서비스 워커가 앱과 전체 문제은행을 기기에 저장합니다. 첫 캐시 설치에는 온라인 연결이 필요합니다. 이후에는 오프라인에서도 새 문제 세트를 만들고 복습할 수 있습니다. 로컬에서 확인하려면 다음 명령을 사용합니다.
 
