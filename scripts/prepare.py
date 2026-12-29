@@ -4,6 +4,7 @@ import hashlib
 import html
 import json
 import re
+import subprocess
 import unicodedata
 from pathlib import Path
 
@@ -24,6 +25,42 @@ def clean(value):
         pieces.append(f'</{name}>' if tag[0].startswith('</') else f'<{name}{attrs}>')
         start = tag.end()
     return ''.join(pieces) + html.escape(html.unescape(value[start:]), quote=False)
+
+# The importer that produced the source sometimes put a whole Markdown table
+# into one HTML row. Only restore rows when every delimiter agrees on width.
+def restore_table(match):
+    cells = re.findall(r'<th>(.*?)</th>', match[1], re.S)
+    if '---' not in cells:
+        return match[0]
+    width = cells.index('---') - 1
+    body = cells[2 * width + 1:]
+    if (width < 1 or cells[width:2 * width + 1] != [''] + ['---'] * width
+            or not body or len(body) % (width + 1) or any(body[::width + 1])):
+        return match[0]
+    head = ''.join(f'<th>{cell}</th>' for cell in cells[:width])
+    rows = []
+    for i in range(0, len(body), width + 1):
+        row = ''.join(f'<td>{cell}</td>' for cell in body[i + 1:i + width + 1])
+        rows.append(f'<tr>{row}</tr>')
+    return '<table><thead><tr>' + head + '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table>'
+
+
+FORMULA = re.compile(r'\$([^$<>\n]+?)\$')
+SINGLE_ROW = re.compile(r'<table><tr>((?:<th>(?:(?!</?th>|</?tr>).)*</th>)+)</tr></table>', re.S)
+
+def render_blocks(blocks):
+    expressions = {
+        html.unescape(m[1]) for block in blocks for m in FORMULA.finditer(block['html'])
+    }
+    rendered = {}
+    if expressions:
+        proc = subprocess.run(['node', str(ROOT/'scripts/render-math.mjs')],
+                              input=json.dumps(sorted(expressions)), text=True,
+                              capture_output=True, check=True)
+        rendered = json.loads(proc.stdout)
+    for block in blocks:
+        markup = SINGLE_ROW.sub(restore_table, block['html'])
+        block['html'] = FORMULA.sub(lambda m: rendered.get(html.unescape(m[1]), m[0]), markup)
 
 def write(name, value):
     (OUT / name).write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
@@ -92,6 +129,7 @@ def build():
                 safe=bool(simple and not refers and not any(b['images'] for b in body) and not r['경고']),
                 book=r['책형'], number=r['문항번호'], source=r['정답출처'], figure=r['그림출처'],
             ))
+        render_blocks([b for q in batch for b in q['body'] + q['choices']])
         for i in range(0, len(batch), CHUNK_SIZE):
             write(f'q-{name}-{i // CHUNK_SIZE}.json', batch[i:i + CHUNK_SIZE])
     if seen != set(classes):

@@ -6,9 +6,19 @@ export const client = new QueryClient({
   },
 })
 async function read<T>(name: string): Promise<T> {
-  const r = await fetch('/bank/' + name)
-  if (!r.ok) throw Error('문항 파일을 불러올 수 없습니다.')
-  return r.json()
+  const url = '/bank/' + name
+  for (const cache of ['default', 'reload'] as const) {
+    const response = await fetch(url, { cache })
+    if (response.ok) {
+      try {
+        const rows = await response.json()
+        if (Array.isArray(rows)) return rows as T
+      } catch {
+        /* A stale asset can contain the HTML shell. */
+      }
+    }
+  }
+  throw Error('문항 파일을 불러올 수 없습니다.')
 }
 export const catalogue = () => read<Meta[]>('index.json')
 export async function question(m: Meta) {

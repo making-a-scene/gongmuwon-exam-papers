@@ -56,10 +56,11 @@ export default function Solve() {
     [undo, setUndo] = useState<Stroke[][]>([])
   const n = s.notes[item?.id ?? ''] ?? blankNote()
   const finishRef = useRef(false)
+  const penPointer = useRef<number | null>(null)
   const change = (fn: (i: Item) => Item) =>
     edit(id, (x) => ({
       ...x,
-      items: x.items.map((v, k) => (k === x.index ? fn(v) : v)),
+      items: x.items.map((v) => (v.id === item?.id ? fn(v) : v)),
     }))
   const finish = useCallback(async () => {
     if (!session || finishRef.current) return
@@ -171,9 +172,15 @@ export default function Solve() {
     setRedo([])
     note(item.id, { ink })
   }
-  const block = (b: Question['body'][number], anchor: string) => (
+  const block = (
+    b: Question['body'][number],
+    anchor: string,
+    onFingerTap?: () => void,
+  ) => (
     <InkBlock
-      key={anchor}
+      key={item.id + anchor}
+      penPointer={penPointer}
+      onFingerTap={onFingerTap}
       block={b}
       anchor={anchor}
       tool={tool}
@@ -269,6 +276,13 @@ export default function Solve() {
                   return (
                     <div
                       key={a}
+                      onClick={(e) => {
+                        if (
+                          tool === 'off' &&
+                          !(e.target as Element).closest('button')
+                        )
+                          select(a)
+                      }}
                       className={
                         'answer ' +
                         (item.answer === a ? 'chosen ' : '') +
@@ -281,18 +295,13 @@ export default function Solve() {
                       <button
                         aria-label={k + 1 + '번 선택'}
                         aria-pressed={item.answer === a}
-                        disabled={item.graded || tool !== 'off'}
+                        disabled={item.graded}
                         onClick={() => select(a)}
                       >
                         <b>{k + 1}</b>
                       </button>
-                      <div
-                        className="choice-content"
-                        onClick={() => {
-                          if (tool === 'off') select(a)
-                        }}
-                      >
-                        {block(c, 'choice' + a)}
+                      <div className="choice-content">
+                        {block(c, 'choice' + a, () => select(a))}
                       </div>
                       <button
                         aria-label={k + 1 + '번 선지 소거'}
@@ -390,132 +399,152 @@ export default function Solve() {
             </>
           )}
         </section>
-        <aside className="panel solver-side">
-          <h2>문항 목록</h2>
-          <div className="numbers">
-            {session.items.map((i, k) => (
-              <button
-                key={i.id}
-                className={
-                  (k === session.index ? 'current ' : '') +
-                  (i.answer !== null ? 'answered' : '')
-                }
-                onClick={() => edit(id, (x) => ({ ...x, index: k }))}
-              >
-                {k + 1}
-              </button>
-            ))}
-          </div>
-          <button className="secondary" onClick={() => setConfirm(true)}>
-            종료 및 채점
-          </button>
-          <hr />
-          <div className="flags">
-            {[
-              ['star', '즐겨찾기'],
-              ['confused', '헷갈림 표시'],
-              ['error', '오류 표시'],
-            ].map(([k, t]) => (
-              <Toggle
-                key={k}
-                active={!!n[k as keyof typeof n]}
-                onClick={() => note(item.id, { [k]: !n[k as keyof typeof n] })}
-              >
-                {t}
-              </Toggle>
-            ))}
-          </div>
-          <label>
-            개인 메모
-            <textarea
-              value={n.note}
-              onChange={(e) => note(item.id, { note: e.target.value })}
-              placeholder="이 문제에 대한 메모"
-            />
-          </label>
-          <button className="link" onClick={() => showTools(!tools)}>
-            <SlidersHorizontal size={15} />
-            보기 및 필기 도구
-          </button>
-          {tools && (
-            <>
-              <label>
-                글자 크기
-                <input
-                  type="range"
-                  min="14"
-                  max="32"
-                  value={s.settings.font}
-                  onChange={(e) =>
-                    update((v) => ({
-                      ...v,
-                      settings: { ...v.settings, font: +e.target.value },
-                    }))
-                  }
-                />
-              </label>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={s.settings.source}
-                  onChange={(e) =>
-                    update((v) => ({
-                      ...v,
-                      settings: { ...v.settings, source: e.target.checked },
-                    }))
-                  }
-                />
-                출처 표시
-              </label>
-              <div className="inline">
-                {(['off', 'pen', 'highlighter', 'erase'] as const).map(
-                  (v, k) => (
-                    <Toggle
-                      key={v}
-                      active={tool === v}
-                      onClick={() => {
-                        setTool(v)
-                        hide(false)
-                      }}
-                    >
-                      {['선택', '펜', '형광펜', '지우개'][k]}
-                    </Toggle>
-                  ),
-                )}
-                <button
-                  aria-label="실행 취소"
-                  disabled={!undo.length}
-                  onClick={() => {
-                    setRedo([...redo, n.ink])
-                    note(item.id, { ink: undo.at(-1)! })
-                    setUndo(undo.slice(0, -1))
-                  }}
-                >
-                  <Undo2 />
-                </button>
-                <button
-                  aria-label="다시 실행"
-                  disabled={!redo.length}
-                  onClick={() => {
-                    setUndo([...undo, n.ink])
-                    note(item.id, { ink: redo.at(-1)! })
-                    setRedo(redo.slice(0, -1))
-                  }}
-                >
-                  <Redo2 />
-                </button>
+        <aside className="solver-side">
+          <section
+            className="panel annotation-panel"
+            aria-label="현재 문항 표시와 메모"
+          >
+            <div className="flags">
+              {[
+                ['star', '즐겨찾기'],
+                ['confused', '헷갈림 표시'],
+                ['error', '오류 표시'],
+              ].map(([k, t]) => (
                 <Toggle
-                  active={hidden}
-                  onClick={() => {
-                    hide(!hidden)
-                    setTool('off')
-                  }}
+                  key={k}
+                  active={!!n[k as keyof typeof n]}
+                  onClick={() =>
+                    note(item.id, { [k]: !n[k as keyof typeof n] })
+                  }
                 >
-                  필기 숨기기
+                  {t}
                 </Toggle>
-              </div>
-            </>
-          )}
+              ))}
+            </div>
+            <label>
+              개인 메모
+              <textarea
+                value={n.note}
+                onChange={(e) => note(item.id, { note: e.target.value })}
+                placeholder="이 문제에 대한 메모"
+              />
+            </label>
+            <button
+              className="link"
+              aria-expanded={tools}
+              onClick={() => {
+                if (tools) setTool('off')
+                showTools(!tools)
+              }}
+            >
+              <SlidersHorizontal size={15} />
+              보기 및 필기 도구
+            </button>
+            {tools && (
+              <>
+                <label>
+                  글자 크기
+                  <input
+                    type="range"
+                    min="14"
+                    max="32"
+                    value={s.settings.font}
+                    onChange={(e) =>
+                      update((v) => ({
+                        ...v,
+                        settings: { ...v.settings, font: +e.target.value },
+                      }))
+                    }
+                  />
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={s.settings.source}
+                    onChange={(e) =>
+                      update((v) => ({
+                        ...v,
+                        settings: { ...v.settings, source: e.target.checked },
+                      }))
+                    }
+                  />
+                  출처 표시
+                </label>
+                <div className="inline">
+                  {(['off', 'pen', 'highlighter', 'erase'] as const).map(
+                    (v, k) => (
+                      <Toggle
+                        key={v}
+                        active={tool === v}
+                        onClick={() => {
+                          setTool(v)
+                          hide(false)
+                        }}
+                      >
+                        {['선택', '펜', '형광펜', '지우개'][k]}
+                      </Toggle>
+                    ),
+                  )}
+                  <button
+                    aria-label="실행 취소"
+                    disabled={!undo.length}
+                    onClick={() => {
+                      setRedo([...redo, n.ink])
+                      note(item.id, { ink: undo.at(-1)! })
+                      setUndo(undo.slice(0, -1))
+                    }}
+                  >
+                    <Undo2 />
+                  </button>
+                  <button
+                    aria-label="다시 실행"
+                    disabled={!redo.length}
+                    onClick={() => {
+                      setUndo([...undo, n.ink])
+                      note(item.id, { ink: redo.at(-1)! })
+                      setRedo(redo.slice(0, -1))
+                    }}
+                  >
+                    <Redo2 />
+                  </button>
+                  <Toggle
+                    active={hidden}
+                    onClick={() => {
+                      hide(!hidden)
+                      setTool('off')
+                    }}
+                  >
+                    필기 숨기기
+                  </Toggle>
+                </div>
+              </>
+            )}
+          </section>
+          <section className="panel solver-nav">
+            <h2>문항 목록</h2>
+            <div
+              className="numbers"
+              role="region"
+              aria-label="문항 번호"
+              tabIndex={0}
+            >
+              {session.items.map((i, k) => (
+                <button
+                  key={i.id}
+                  className={
+                    (k === session.index ? 'current ' : '') +
+                    (i.answer !== null ? 'answered' : '')
+                  }
+                  onClick={() => edit(id, (x) => ({ ...x, index: k }))}
+                >
+                  {k + 1}
+                </button>
+              ))}
+            </div>
+            <button className="secondary" onClick={() => setConfirm(true)}>
+              종료 및 채점
+            </button>
+          </section>
         </aside>
       </div>
       {confirm && (

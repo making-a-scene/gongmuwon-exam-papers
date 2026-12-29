@@ -768,8 +768,18 @@ legend {
 }
 .solver-side {
   align-self: start;
+  position: sticky;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  top: 12px;
 }
 .solver-side .numbers {
+  max-height: clamp(100px, 27dvh, 300px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  align-content: flex-start;
   display: flex;
   gap: 5px;
   flex-wrap: wrap;
@@ -856,7 +866,8 @@ hr {
 }
 .ink-layer.drawing {
   pointer-events: auto;
-  touch-action: pan-y;
+  touch-action: pinch-zoom;
+  user-select: none;
 }
 .answers {
   display: grid;
@@ -1135,6 +1146,7 @@ hr {
     margin-top: 14px;
   }
   .solver-side {
+    position: static;
     margin: 0 !important;
   }
   .panel {
@@ -1188,5 +1200,32 @@ hr {
   .numbers button {
     min-height: 42px;
     min-width: 42px;
+  }
+}
+
+.solver-nav {
+  margin-top: 10px;
+}
+.ink-frame,
+.detail-block .rich {
+  overflow-x: auto;
+}
+.rich math {
+  font-family: math;
+  white-space: normal;
+}
+@media (max-width: 670px) {
+  .solver-side {
+    display: contents;
+  }
+  .annotation-panel {
+    grid-row: 1;
+  }
+  .solver .paper {
+    grid-row: 2;
+  }
+  .solver-nav {
+    grid-row: 3;
+    margin-top: 0;
   }
 }

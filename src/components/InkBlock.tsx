@@ -9,6 +9,8 @@ export function InkBlock({
   change,
   hidden,
   font,
+  penPointer,
+  onFingerTap,
 }: {
   block: Block
   anchor: string
@@ -17,11 +19,28 @@ export function InkBlock({
   change: (s: Stroke[]) => void
   hidden: boolean
   font: number
+  onFingerTap?: () => void
+  penPointer: React.RefObject<number | null>
 }) {
   const ref = useRef<HTMLDivElement>(null),
     frame = useRef<HTMLDivElement>(null),
     [size, set] = useState([1, 30]),
     [draft, draw] = useState<Stroke | null>(null)
+  const drawing = useRef<number | null>(null)
+  const finger = useRef<{
+    id: number
+    y: number
+    startX: number
+    startY: number
+    tap: boolean
+  } | null>(null)
+  useLayoutEffect(
+    () => () => {
+      if (drawing.current !== null && penPointer.current === drawing.current)
+        penPointer.current = null
+    },
+    [penPointer],
+  )
   const saved = strokes.find((s) => s.anchor === anchor)
   const base = saved?.width
   useLayoutEffect(() => {
@@ -63,7 +82,26 @@ export function InkBlock({
           <svg
             className={'ink-layer ' + (tool !== 'off' ? 'drawing' : '')}
             onPointerDown={(e) => {
-              if (tool === 'off' || e.pointerType === 'touch') return
+              if (tool === 'off') return
+              if (e.pointerType === 'touch') {
+                if (e.isPrimary && penPointer.current === null) {
+                  finger.current = {
+                    id: e.pointerId,
+                    y: e.clientY,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    tap: true,
+                  }
+                  e.currentTarget.setPointerCapture(e.pointerId)
+                }
+                if (!e.isPrimary && finger.current) finger.current.tap = false
+                return
+              }
+              if (drawing.current !== null) return
+              if (finger.current) finger.current.tap = false
+              drawing.current = e.pointerId
+              if (e.pointerType === 'pen') penPointer.current = e.pointerId
+              e.preventDefault()
               e.stopPropagation()
               e.currentTarget.setPointerCapture(e.pointerId)
               const p = point(e)
@@ -93,14 +131,47 @@ export function InkBlock({
               })
             }}
             onPointerMove={(e) => {
-              if (draft && e.currentTarget.hasPointerCapture(e.pointerId))
+              if (finger.current?.id === e.pointerId) {
+                const dy = finger.current.y - e.clientY
+                finger.current.y = e.clientY
+                if (
+                  Math.hypot(
+                    e.clientX - finger.current.startX,
+                    e.clientY - finger.current.startY,
+                  ) > 6
+                )
+                  finger.current.tap = false
+                if (penPointer.current === null && !finger.current.tap)
+                  window.scrollBy({ top: dy, behavior: 'instant' })
+                return
+              }
+              if (
+                drawing.current === e.pointerId &&
+                draft &&
+                e.currentTarget.hasPointerCapture(e.pointerId)
+              )
                 draw({ ...draft, points: [...draft.points, point(e)] })
             }}
-            onPointerUp={() => {
+            onPointerUp={(e) => {
+              if (finger.current?.id === e.pointerId) {
+                if (finger.current.tap && penPointer.current === null)
+                  onFingerTap?.()
+                finger.current = null
+              }
+              if (drawing.current !== e.pointerId) return
+              drawing.current = null
+              if (penPointer.current === e.pointerId) penPointer.current = null
               if (draft) change([...strokes, draft])
               draw(null)
             }}
-            onPointerCancel={() => draw(null)}
+            onLostPointerCapture={(e) => {
+              if (finger.current?.id === e.pointerId) finger.current = null
+              if (drawing.current === e.pointerId) {
+                drawing.current = null
+                draw(null)
+              }
+              if (penPointer.current === e.pointerId) penPointer.current = null
+            }}
           >
             {[
               ...strokes.filter((s) => s.anchor === anchor),

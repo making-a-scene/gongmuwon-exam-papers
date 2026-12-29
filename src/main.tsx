@@ -41,7 +41,16 @@ import {
   type Session,
   type State,
 } from './domain'
-import { auth, repository, exchange, acknowledge } from './storage'
+import {
+  auth,
+  repository,
+  exchange,
+  acknowledge,
+  LocalConflict,
+  DamagedProfile,
+  recoverProfile,
+  exportRawProfile,
+} from './storage'
 import './style.css'
 const groups = [
   {
@@ -68,6 +77,7 @@ function Workspace({ keyId, email }: { keyId: string; email: string }) {
     [menu, setMenu] = useState(false),
     [msg, setMsg] = useState(''),
     [fatal, setFatal] = useState(''),
+    [damaged, setDamaged] = useState(false),
     [s, render] = useState<State | null>(null),
     state = useRef<State | null>(null),
     revision = useRef(0),
@@ -93,54 +103,78 @@ function Workspace({ keyId, email }: { keyId: string; email: string }) {
     const repo = repository(keyId)
     repo
       .read()
-      .then(async (row) => {
-        if (keyId !== 'local' && navigator.onLine) {
-          try {
-            row = await acknowledge(
-              keyId,
-              row,
-              await exchange(keyId, row),
-              row.localRev,
-            )
-          } catch (e) {
-            notify((e as Error).message)
-          }
-        }
-        if (live.current) {
-          state.current = row.data
-          revision.current = row.localRev
-          dirty.current = row.dirty
-          render(row.data)
-        }
+      .then((row) => {
+        if (!live.current) return
+        state.current = row.data
+        revision.current = row.localRev
+        dirty.current = row.dirty
+        render(row.data)
       })
-      .catch(() =>
+      .catch((e) => {
+        if (!live.current) return
+        setDamaged(e instanceof DamagedProfile)
         setFatal(
-          '학습 저장소를 열 수 없습니다. 브라우저 저장 공간을 확인하세요.',
-        ),
-      )
+          e instanceof DamagedProfile
+            ? e.message
+            : '학습 저장소를 열 수 없습니다. 브라우저 저장 공간을 확인하세요.',
+        )
+      })
     return () => {
       live.current = false
     }
   }, [keyId, notify])
+  const generation = useRef(0)
+  const persisted = useRef<State | null>(null)
   const update = useCallback(
     (fn: (s: State) => State) => {
       if (!state.current || saveFailed.current) return
+      const version = generation.current
       const next = fn(state.current)
       state.current = next
       dirty.current = true
       queue.current = queue.current
         .then(async () => {
-          if (saveFailed.current) return
-          const row = await repository(keyId).write(next, revision.current)
+          if (saveFailed.current || version !== generation.current) return
+          const latest = state.current!
+          if (persisted.current === latest) return
+          const row = await repository(keyId).write(latest, revision.current)
+          persisted.current = latest
           revision.current = row.localRev
-          if (live.current && state.current === next) render(next)
+          if (live.current) render(latest)
         })
-        .catch((e) => {
+        .catch(async (e) => {
+          if (e instanceof LocalConflict) {
+            generation.current++
+            saveFailed.current = true
+            let latest
+            try {
+              latest = await repository(keyId).read()
+            } catch (cause) {
+              setDamaged(cause instanceof DamagedProfile)
+              setFatal(
+                cause instanceof DamagedProfile
+                  ? cause.message
+                  : '최신 학습 기록을 불러오지 못했습니다.',
+              )
+              return
+            }
+            saveFailed.current = false
+            if (live.current) {
+              state.current = latest.data
+              revision.current = latest.localRev
+              dirty.current = latest.dirty
+              render(latest.data)
+              notify(
+                '다른 탭의 최신 기록을 불러왔습니다. 방금 변경한 항목을 확인하세요.',
+              )
+            }
+            return
+          }
           saveFailed.current = true
           setFatal(e.message)
         })
     },
-    [keyId],
+    [keyId, notify],
   )
   const synchronize = useCallback(
     async (pull = false) => {
@@ -174,11 +208,19 @@ function Workspace({ keyId, email }: { keyId: string; email: string }) {
   )
   useEffect(() => {
     if (keyId === 'local' || !s) return
+    const refresh = () => {
+      if (navigator.onLine) synchronize().catch((e) => notify(e.message))
+    }
+    refresh()
+    window.addEventListener('online', refresh)
     const timer = setInterval(() => {
       if (dirty.current && navigator.onLine)
         synchronize().catch((e) => notify(e.message))
     }, 15000)
-    return () => clearInterval(timer)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('online', refresh)
+    }
   }, [keyId, !!s, synchronize, notify])
   const edit = useCallback(
     (id: string, fn: (x: Session) => Session) =>
@@ -243,6 +285,44 @@ function Workspace({ keyId, email }: { keyId: string; email: string }) {
     return (
       <div className="empty">
         <h2>{fatal || '문제은행을 열 수 없습니다.'}</h2>
+        {damaged && (
+          <div className="inline">
+            <button
+              className="secondary"
+              onClick={() =>
+                exportRawProfile(keyId).catch(() =>
+                  setFatal('원본 백업을 저장할 수 없습니다.'),
+                )
+              }
+            >
+              원본 기록 내려받기
+            </button>
+            <button
+              className="primary"
+              onClick={async () => {
+                try {
+                  const row = await recoverProfile(keyId)
+                  saveFailed.current = false
+                  state.current = row.data
+                  revision.current = row.localRev
+                  dirty.current = row.dirty
+                  render(row.data)
+                  setDamaged(false)
+                  setFatal('')
+                  notify(
+                    '원본을 보관하고 읽을 수 있는 학습 기록을 복구했습니다.',
+                  )
+                } catch {
+                  setFatal(
+                    '복구를 완료하지 못했습니다. 브라우저 저장 공간을 확인하세요.',
+                  )
+                }
+              }}
+            >
+              원본 보관 후 복구
+            </button>
+          </div>
+        )}
         <button
           className="primary"
           onClick={() => (fatal ? location.reload() : refetch())}
@@ -411,4 +491,6 @@ createRoot(document.getElementById('root')!).render(
   </QueryClientProvider>,
 )
 if (import.meta.env.PROD && 'serviceWorker' in navigator)
-  navigator.serviceWorker.register('/sw.js').catch(() => {})
+  navigator.serviceWorker
+    .register('/sw.js', { updateViaCache: 'none' })
+    .catch(() => {})

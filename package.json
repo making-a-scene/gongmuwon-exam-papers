@@ -15,7 +15,8 @@
     "format": "prettier --write src scripts/*.mjs tests/*.ts tests/*.mjs",
     "pretest": "npm run data",
     "test:browser": "node tests/browser.mjs",
-    "test:offline": "node tests/offline.mjs"
+    "test:offline": "node tests/offline.mjs",
+    "test:regressions": "npm run build && node tests/solver-regression.mjs && node tests/account-startup.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.89.0",
@@ -33,6 +34,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
+    "katex": "^0.19.5",
     "playwright-core": "^1.56.0",
     "prettier": "^3.7.0",
     "tailwindcss": "^4",

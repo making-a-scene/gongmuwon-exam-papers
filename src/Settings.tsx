@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLab } from './context'
 import { question } from './data'
-import { auth, localData } from './storage'
+import { auth, localData, archiveCount, exportRawProfile } from './storage'
 import { dbSchema, day } from './domain'
 export function Settings() {
   const { s, all, email, keyId, update, notify, synchronize } = useLab(),
@@ -9,6 +9,12 @@ export function Settings() {
     [pass, setPass] = useState(''),
     [busy, setBusy] = useState(false),
     file = useRef<HTMLInputElement>(null)
+  const [archives, setArchives] = useState(0)
+  useEffect(() => {
+    archiveCount(keyId)
+      .then(setArchives)
+      .catch(() => {})
+  }, [keyId])
   async function merge(input: unknown) {
     const incoming = dbSchema.parse(input),
       ids = new Set(all.map((q) => q.id))
@@ -302,6 +308,14 @@ export function Settings() {
           <button className="secondary" onClick={() => file.current?.click()}>
             백업 가져오기
           </button>
+          {archives > 0 && (
+            <button
+              className="secondary"
+              onClick={() => run(() => exportRawProfile(keyId, true))}
+            >
+              복구 전 원본 내려받기
+            </button>
+          )}
           <input
             hidden
             type="file"
